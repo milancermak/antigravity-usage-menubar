@@ -41,10 +41,10 @@ public enum QuotaWindowKind: String, Codable, CaseIterable, Sendable, Identifiab
         }
     }
 
-    public var minElapsedForProjection: TimeInterval {
+    public var priorAnchorDuration: TimeInterval {
         switch self {
-        case .fiveHour: return 5 * 60
-        case .weekly: return 3 * 3600
+        case .fiveHour: return 30 * 60
+        case .weekly: return 12 * 3600
         }
     }
 }

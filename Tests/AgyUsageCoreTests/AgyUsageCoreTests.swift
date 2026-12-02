@@ -221,9 +221,29 @@ struct PaceCalculatorTests {
         #expect(!pastSample.isProjected)
         #expect(abs(pastSample.remainingPercent - 80.0) < 0.5)
 
-        // Future halfway to reset (1.25h ahead) -> burns 16%/h -> 60% - 20% = 40%.
+        // Future halfway to reset (1.25h ahead) -> damped rate 15%/h -> 60% - 18.75% = 41.25%.
         let futureSample = proj.sample(at: now.addingTimeInterval(1.25 * 3600))
         #expect(futureSample.isProjected)
-        #expect(abs(futureSample.remainingPercent - 40.0) < 0.5)
+        #expect(abs(futureSample.remainingPercent - 41.25) < 0.5)
+    }
+
+    @Test("Small early-cycle burst on 7d window does not project immediate crash")
+    func earlyWeeklyBurstDamped() {
+        let now = Date(timeIntervalSince1970: 1_796_226_857)
+        // 14 minutes into a brand-new 7-day cycle with 2.2% spent (97.8% left).
+        let reset = now.addingTimeInterval(QuotaWindowKind.weekly.duration - 14 * 60)
+        let reading = BucketReading(remainingFraction: 0.978, resetTime: reset)
+
+        let proj = PaceCalculator.project(
+            kind: .weekly,
+            reading: reading,
+            cycleSnapshots: [],
+            settings: UsageSettings(),
+            now: now
+        )
+
+        #expect(proj.status == .good)
+        #expect(proj.willLastPastReset)
+        #expect(proj.projectedRemainingAtReset >= 0.15)
     }
 }

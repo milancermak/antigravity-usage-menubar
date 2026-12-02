@@ -40,10 +40,8 @@ public enum PaceCalculator {
         }
 
         let status = classifyStatus(
-            kind: kind,
             remaining: reading.remainingFraction,
             projectedAtReset: projectedAtReset,
-            elapsed: elapsed,
             settings: settings
         )
 
@@ -87,9 +85,17 @@ public enum PaceCalculator {
         elapsed: TimeInterval,
         now: Date
     ) -> Double {
-        let cycleRate: Double = elapsed >= 60
-            ? max(1.0 - reading.remainingFraction, 0) / elapsed
-            : 0
+        let used = max(1.0 - reading.remainingFraction, 0)
+        let cycleRate: Double
+        if used <= 1e-6 {
+            cycleRate = 0
+        } else {
+            // Blend observed spend with a sustainable 50%-per-cycle prior over a short
+            // anchor window so brief early-cycle bursts don't extrapolate into false crashes.
+            let anchor = kind.priorAnchorDuration
+            let sustainableRate = 0.5 / kind.duration
+            cycleRate = (used + sustainableRate * anchor) / (elapsed + anchor)
+        }
 
         guard method == .recent else {
             return cycleRate
@@ -113,29 +119,17 @@ public enum PaceCalculator {
     }
 
     private static func classifyStatus(
-        kind: QuotaWindowKind,
         remaining: Double,
         projectedAtReset: Double,
-        elapsed: TimeInterval,
         settings: UsageSettings
     ) -> HealthStatus {
         let margin = min(max(settings.safetyMarginPercent / 100.0, 0.01), 0.5)
-        let used = 1.0 - remaining
-        let hasSignal = elapsed >= kind.minElapsedForProjection || used >= 0.05
 
-        if remaining <= 0.005 {
+        if remaining <= 0.005 || projectedAtReset < 0 {
             return .critical
         }
 
-        if hasSignal && projectedAtReset < 0 {
-            return .critical
-        }
-
-        if hasSignal && projectedAtReset < margin {
-            return .caution
-        }
-
-        if !hasSignal && projectedAtReset < 0 {
+        if projectedAtReset < margin {
             return .caution
         }
 
